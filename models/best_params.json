@@ -1,0 +1,40 @@
+{
+  "pytorch": {
+    "params": {
+      "hidden": 256,
+      "dropout": 0.3356638760770892,
+      "lr": 0.00047157687406671145,
+      "weight_decay": 1.4739699399991686e-05,
+      "batch_size": 128
+    },
+    "scores": [
+      0.45860781723946453,
+      0.409269401178183
+    ]
+  },
+  "gradient_boosting": {
+    "params": {
+      "learning_rate": 0.013258114187049173,
+      "max_iter": 264,
+      "max_leaf_nodes": 59,
+      "min_samples_leaf": 21,
+      "l2_regularization": 0.001898216490282302
+    },
+    "scores": [
+      0.4744038956451504,
+      0.4038597850849347
+    ]
+  },
+  "random_forest": {
+    "params": {
+      "n_estimators": 122,
+      "min_samples_leaf": 2,
+      "max_features": "sqrt",
+      "max_depth": 36
+    },
+    "scores": [
+      0.4641909209336226,
+      0.42445360790647624
+    ]
+  }
+}
