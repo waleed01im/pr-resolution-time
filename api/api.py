@@ -1,4 +1,4 @@
-"""Backend for the web page. Run: python api.py"""
+"""Backend for the web page. Run: python -m api.api"""
 import joblib
 import numpy as np
 import pandas as pd
@@ -53,10 +53,30 @@ def project2_probability(title, author, repo):
     x = prepare_features(title, now, info, history, author)
     return round(float(project2.predict_proba(x[FEATURE_COLUMNS])[0, 1]), 4)
 
+@app.get("/")
+def index():
+    return jsonify({"message": "Hello from the PR prediction API!"})
 
 @app.get("/repos")
 def repos():
     return jsonify(sorted(languages))
+
+
+@app.get("/authors")
+def authors():
+    repo = request.args.get("repo", "")
+    names = past.loc[past["full_name"] == repo, "user_login"].unique()
+    # "unknown_..." is the filler for PRs with no author
+    return jsonify(sorted((n for n in names if not n.startswith("unknown_")), key=str.lower))
+
+
+@app.get("/titles")
+def titles():
+    repo = request.args.get("repo", "")
+    author = request.args.get("author", "")
+    prs = past[(past["full_name"] == repo) & (past["user_login"] == author)]
+    newest = prs.sort_values("created_at", ascending=False)["title"].str.strip()
+    return jsonify(newest[newest != ""].drop_duplicates().tolist())
 
 
 @app.post("/predict")
