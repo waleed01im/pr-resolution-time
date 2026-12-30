@@ -1,4 +1,3 @@
-
 /* ==============================
    MAIN LAYOUT
 ============================== */
@@ -981,24 +980,24 @@ body,
 ============================== */
 
 .kpi-card:hover {
-  box-shadow: 0 12px 28px var(--glow);
+  box-shadow: 0 12px 28px var(--glow, rgba(99, 102, 241, 0.10));
 }
 
 .select-wrapper:focus-within {
-  box-shadow: 0 0 0 3px var(--glow);
+  box-shadow: 0 0 0 3px var(--glow, rgba(99, 102, 241, 0.10));
 }
 
 .result-probabilities .probability-card:hover {
-  box-shadow: 0 8px 20px var(--glow);
+  box-shadow: 0 8px 20px var(--glow, rgba(99, 102, 241, 0.08));
 }
 
 /* Fixed predict button theme styling */
 
 .predict-button {
-  background: var(--button-bg);
+  background: var(--button-bg, var(--brand-600));
 }
 
 .predict-button:not(:disabled):hover {
-  background: var(--button-hover);
-  box-shadow: 0 7px 18px var(--glow);
+  background: var(--button-hover, var(--brand-700));
+  box-shadow: 0 7px 18px var(--glow, rgba(99, 102, 241, 0.25));
 }
