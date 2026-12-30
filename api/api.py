@@ -1,104 +1,145 @@
-"""Backend for the web page. Run: python -m api.api"""
+"""Run: python -m api.api"""
+import logging
+
+import os
+from fastapi.middleware.cors import CORSMiddleware
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from api import db
+
 import joblib
-import numpy as np
 import pandas as pd
 import torch
-from flask import Flask, jsonify, request
-from flask_cors import CORS
+import uvicorn
 
-from ml.features import add_features, clean, load
+from fastapi import HTTPException
+
+from api.schemas import PredictionRequest, PredictionResponse
+from ml.features import add_features
 from ml.p2_features import FEATURE_COLUMNS
 from ml.predict_features import prepare_features
-from ml.train import FEATURES, MODELS, TARGETS
-
-RANGES = ["within_1_day", "1_to_7_days", "7_to_30_days", "not_within_30_days"]
-
-app = Flask(__name__)
-CORS(app)  # lets the React page call this server
-saved = joblib.load(MODELS / "final_model.joblib")
-saved["model"].eval()
-past = clean(load())
-languages = past.groupby("full_name")["language"].first().to_dict()
-
-# Project 2: its model, and the snapshot prepared the way its features expect
-project2 = joblib.load(MODELS / "project2_model.joblib")
-raw = load()
-raw["merged"] = raw["merged_at"].notna()
-raw["resolved_at"] = raw["closed_at"].fillna(raw["merged_at"])
-resolved = raw[(raw["merged"] | (raw["state"] == "closed")) & raw["resolved_at"].notna()]
-repo_info = {
-    row["full_name"]: {"id": row["repo_id"], "full_name": row["full_name"],
-                       "language": row["language"], "stars": row["stars"],
-                       "forks": row["forks"]}
-    for row in raw.drop_duplicates("full_name").to_dict("records")}
+from ml.train import FEATURES, MODELS
 
 
-def features_for(title, author, repo):
-    # same feature code as training, on this author's and repository's old PRs
-    new = pd.DataFrame([{"id": -1, "title": title, "user_login": author,
-                         "full_name": repo, "language": languages[repo],
-                         "created_at": pd.Timestamp.now("UTC"), "merged": False}])
-    old = past[(past["user_login"] == author) | (past["full_name"] == repo)]
-    return add_features(pd.concat([old, new], ignore_index=True)).tail(1)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("api")
+
+app = FastAPI(title="PR Resolution Time Predictor API")
+
+origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
 
 
-def project2_probability(title, author, repo):
-    info = repo_info[repo]
-    now = pd.Timestamp.now("UTC")
-    old = resolved[((resolved["repo_id"] == info["id"]) | (resolved["user_login"] == author))
-                   & (resolved["resolved_at"] < now)]
-    # Project 2's code counts a PR as merged when merged_at is not None
-    history = [{"repo_id": r, "user_login": u, "merged_at": True if m else None}
-               for r, u, m in zip(old["repo_id"], old["user_login"], old["merged"])]
-    x = prepare_features(title, now, info, history, author)
-    return round(float(project2.predict_proba(x[FEATURE_COLUMNS])[0, 1]), 4)
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    log.exception("Unexpected error on %s", request.url.path)
+    return JSONResponse(status_code=500, content={"error": "Something went wrong on our side."})
 
-@app.get("/")
-def index():
-    return jsonify({"message": "Hello from the PR prediction API!"})
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
 
 @app.get("/repos")
-def repos():
-    return jsonify(sorted(languages))
+def get_repositories():
+    return db.get_repos()
 
 
 @app.get("/authors")
-def authors():
-    repo = request.args.get("repo", "")
-    names = past.loc[past["full_name"] == repo, "user_login"].unique()
-    # "unknown_..." is the filler for PRs with no author
-    return jsonify(sorted((n for n in names if not n.startswith("unknown_")), key=str.lower))
+def get_authors(repo: str):
+    return db.get_repo_authors(repo)
 
 
 @app.get("/titles")
-def titles():
-    repo = request.args.get("repo", "")
-    author = request.args.get("author", "")
-    prs = past[(past["full_name"] == repo) & (past["user_login"] == author)]
-    newest = prs.sort_values("created_at", ascending=False)["title"].str.strip()
-    return jsonify(newest[newest != ""].drop_duplicates().tolist())
+def get_titles(repo: str, author: str):
+    return db.get_author_titles(repo, author)
 
 
-@app.post("/predict")
-def predict():
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return jsonify(error="Send a JSON object."), 400
-    title, author, repo = (str(data.get(k) or "").strip() for k in ["title", "author", "repo"])
-    if not title or not author or repo not in languages:
-        return jsonify(error="Give a title, an author and a repo from /repos."), 400
+model = None
+project2_model = None
 
-    x = saved["prep"].transform(features_for(title, author, repo)[FEATURES])
+
+def get_model():
+    global model
+
+    if model is None:
+        model = joblib.load(MODELS / "final_model.joblib")
+        model["model"].eval()
+
+    return model
+
+
+def get_project2_model():
+    global project2_model
+
+    if project2_model is None:
+        project2_model = joblib.load(MODELS / "project2_model.joblib")
+
+    return project2_model
+
+
+def prepare_time_features(title, created_at, repo, author):
+    new = pd.DataFrame([{"id": -1, "title": title, "user_login": author,
+                         "full_name": repo["full_name"], "language": db.languages[repo["full_name"]],
+                         "created_at": created_at, "merged": False}])
+    old = db.get_past_prs(repo["full_name"], author)
+    return add_features(pd.concat([old, new], ignore_index=True)).tail(1)
+
+
+def time_ranges(probabilities):
+    names = ["within_1_day", "1_to_7_days", "7_to_30_days", "not_within_30_days"]
+    return {name: round(float(p), 4) for name, p in zip(names, probabilities)}
+
+
+@app.post("/predict", response_model=PredictionResponse)
+def predict(request: PredictionRequest):
+    title = request.title.strip()
+    author = request.author.strip()
+
+    # 1. Get repository information
+    repo = db.get_repo(request.repo)
+
+    if repo is None:
+        raise HTTPException(status_code=404, detail="Repository not found.")
+
+    if not title or not author:
+        raise HTTPException(status_code=400, detail="Title and author are required.")
+
+    # 2. Get previous PR history
+    now = pd.Timestamp.now("UTC")
+    history = db.get_resolved_history(repo["id"], author, now)
+
+    # 3. Prepare model features
+    features = prepare_features(title, now, repo, history, author)
+    time_features = prepare_time_features(title, now, repo, author)
+
+    # 4. Predict merge probability (Project 2 model)
+    probability = get_project2_model().predict_proba(features[FEATURE_COLUMNS])[0][1]
+
+    # 5. Predict time to merge and time to close (PyTorch model)
+    saved = get_model()
+    x = saved["prep"].transform(time_features[FEATURES]).astype("float32")
+
     with torch.no_grad():
-        outputs = saved["model"](torch.tensor(x.astype(np.float32)))
+        merge_out, close_out = saved["model"](torch.tensor(x))
 
-    result = {"project2_merge_probability": project2_probability(title, author, repo)}
-    for target, out, calibrator in zip(TARGETS, outputs, saved["calibrators"]):
-        probs = calibrator.predict_proba(out.numpy())[0]
-        result[target.removesuffix("_class")] = {
-            name: round(float(p), 4) for name, p in zip(RANGES, probs)}
-    return jsonify(result)
+    merge_calibrator, close_calibrator = saved["calibrators"]
+
+    return {
+        "project2_merge_probability": round(float(probability), 4),
+        "merge": time_ranges(merge_calibrator.predict_proba(merge_out.numpy())[0]),
+        "close": time_ranges(close_calibrator.predict_proba(close_out.numpy())[0]),
+    }
 
 
 if __name__ == "__main__":
-    app.run(port=5000)
+    uvicorn.run(app, port=5000)
