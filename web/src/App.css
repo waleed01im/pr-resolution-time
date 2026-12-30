@@ -1,3 +1,4 @@
+
 /* ==============================
    MAIN LAYOUT
 ============================== */
@@ -654,7 +655,9 @@
   color: var(--brand-600);
 }
 
-/* Animations */
+/* ==============================
+   ANIMATIONS
+============================== */
 
 @keyframes fadeUp {
   from {
@@ -726,7 +729,9 @@
   transform: scale(1.08);
 }
 
-/* Theme Transition */
+/* ==============================
+   THEME TRANSITION
+============================== */
 
 body,
 .layout,
@@ -746,6 +751,9 @@ body,
     box-shadow 0.25s ease;
 }
 
+/* ==============================
+   RESPONSIVE DESIGN
+============================== */
 
 @media (max-width: 1100px) {
   .kpi-row {
@@ -866,7 +874,9 @@ body,
   }
 }
 
-/* Respect reduced-motion preference */
+/* ==============================
+   REDUCED MOTION
+============================== */
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -878,6 +888,9 @@ body,
   }
 }
 
+/* ==============================
+   PREDICTION OUTCOME COLORS
+============================== */
 
 .result-prediction.outcome-merged {
   border-color: #22c55e;
@@ -897,6 +910,9 @@ body,
   color: #dc2626;
 }
 
+/* ==============================
+   PROBABILITY CARD ANIMATIONS
+============================== */
 
 .result-probabilities .probability-card {
   animation: fadeUp 0.5s ease both;
@@ -919,32 +935,70 @@ body,
   border-color: var(--brand-500);
   box-shadow: 0 8px 20px rgba(99, 102, 241, 0.08);
 }
-/* Project 3 */
+
+/* ==============================
+   PROJECT 3
+============================== */
+
 .select-wrapper input {
-  width: 100%; height: 100%; padding: 0 14px 0 43px;
-  border: none; outline: none; background: transparent; color: var(--text);
+  width: 100%;
+  height: 100%;
+  padding: 0 14px 0 43px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
 }
+
 @media (min-width: 1101px) {
-  .kpi-row.kpi-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kpi-row.kpi-four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
-.range-row { margin-top: 12px; }
-.range-row div:first-child { display: flex; justify-content: space-between; margin-bottom: 6px; }
-.time-results { margin-top: 16px; }
-@media (max-width: 700px) { .time-results { grid-template-columns: 1fr; } }
 
+.range-row {
+  margin-top: 12px;
+}
 
-/* Pine theme overrides */
-.kpi-card:hover { box-shadow: 0 12px 28px var(--glow); }
-.select-wrapper:focus-within { box-shadow: 0 0 0 3px var(--glow); }
-.result-probabilities .probability-card:hover { box-shadow: 0 8px 20px var(--glow); }
+.range-row div:first-child {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
 
-<<<<<<< HEAD
-.predict-button { background: var(--button-bg); }
+.time-results {
+  margin-top: 16px;
+}
+
+@media (max-width: 700px) {
+  .time-results {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==============================
+   PINE THEME OVERRIDES
+============================== */
+
+.kpi-card:hover {
+  box-shadow: 0 12px 28px var(--glow);
+}
+
+.select-wrapper:focus-within {
+  box-shadow: 0 0 0 3px var(--glow);
+}
+
+.result-probabilities .probability-card:hover {
+  box-shadow: 0 8px 20px var(--glow);
+}
+
+/* Fixed predict button theme styling */
+
+.predict-button {
+  background: var(--button-bg);
+}
+
 .predict-button:not(:disabled):hover {
   background: var(--button-hover);
-=======
-.predict-button:not(:disabled):hover {
-  /* background: var(--button-hover); */
->>>>>>> 432c34f79371121aaa8f1eb0a368c684f80e6ef0
   box-shadow: 0 7px 18px var(--glow);
 }

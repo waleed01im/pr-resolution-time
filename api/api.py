@@ -7,8 +7,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from api import db
-
 import joblib
 import pandas as pd
 import torch
@@ -16,8 +14,8 @@ import uvicorn
 
 from fastapi import HTTPException
 
-from api.schemas import PredictionRequest, PredictionResponse
-from ml.features import add_features
+from pydantic import BaseModel
+from ml.features import add_features, clean, load
 from ml.p2_features import FEATURE_COLUMNS
 from ml.predict_features import prepare_features
 from ml.train import FEATURES, MODELS
@@ -44,6 +42,68 @@ async def unexpected_error(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"error": "Something went wrong on our side."})
 
 
+class PredictionRequest(BaseModel):
+    repo: str
+    author: str
+    title: str
+
+
+class PredictionResponse(BaseModel):
+    project2_merge_probability: float
+    merge: dict[str, float]
+    close: dict[str, float]
+
+
+# ---- data ----
+past = clean(load())
+languages = past.groupby("full_name")["language"].first().to_dict()
+
+raw = load()
+raw["merged"] = raw["merged_at"].notna()
+raw["resolved_at"] = raw["closed_at"].fillna(raw["merged_at"])
+resolved = raw[(raw["merged"] | (raw["state"] == "closed")) & raw["resolved_at"].notna()]
+
+
+def get_repos():
+    return sorted(languages)
+
+
+def get_repo(full_name):
+    rows = raw[raw["full_name"] == full_name]
+
+    if full_name not in languages or rows.empty:
+        return None
+
+    row = rows.iloc[0]
+    return {"id": row["repo_id"], "full_name": full_name, "language": row["language"],
+            "stars": row["stars"], "forks": row["forks"]}
+
+
+def get_repo_authors(full_name):
+    names = past.loc[past["full_name"] == full_name, "user_login"].unique()
+    # "unknown_..." is the filler for PRs with no author
+    return sorted((n for n in names if not n.startswith("unknown_")), key=str.lower)
+
+
+def get_author_titles(full_name, user_login):
+    prs = past[(past["full_name"] == full_name) & (past["user_login"] == user_login)]
+    titles = prs.sort_values("created_at", ascending=False)["title"].str.strip()
+    return titles[titles != ""].drop_duplicates().tolist()
+
+
+def get_past_prs(full_name, user_login):
+    return past[(past["full_name"] == full_name) | (past["user_login"] == user_login)]
+
+
+def get_resolved_history(repo_id, user_login, before):
+    old = resolved[((resolved["repo_id"] == repo_id) | (resolved["user_login"] == user_login))
+                   & (resolved["resolved_at"] < before)]
+
+    return [{"repo_id": r, "user_login": u, "merged_at": True if m else None}
+            for r, u, m in zip(old["repo_id"], old["user_login"], old["merged"])]
+
+
+# ---- routes ----
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -51,17 +111,17 @@ def health():
 
 @app.get("/repos")
 def get_repositories():
-    return db.get_repos()
+    return get_repos()
 
 
 @app.get("/authors")
 def get_authors(repo: str):
-    return db.get_repo_authors(repo)
+    return get_repo_authors(repo)
 
 
 @app.get("/titles")
 def get_titles(repo: str, author: str):
-    return db.get_author_titles(repo, author)
+    return get_author_titles(repo, author)
 
 
 model = None
@@ -89,9 +149,9 @@ def get_project2_model():
 
 def prepare_time_features(title, created_at, repo, author):
     new = pd.DataFrame([{"id": -1, "title": title, "user_login": author,
-                         "full_name": repo["full_name"], "language": db.languages[repo["full_name"]],
+                         "full_name": repo["full_name"], "language": languages[repo["full_name"]],
                          "created_at": created_at, "merged": False}])
-    old = db.get_past_prs(repo["full_name"], author)
+    old = get_past_prs(repo["full_name"], author)
     return add_features(pd.concat([old, new], ignore_index=True)).tail(1)
 
 
@@ -106,7 +166,7 @@ def predict(request: PredictionRequest):
     author = request.author.strip()
 
     # 1. Get repository information
-    repo = db.get_repo(request.repo)
+    repo = get_repo(request.repo)
 
     if repo is None:
         raise HTTPException(status_code=404, detail="Repository not found.")
@@ -116,7 +176,7 @@ def predict(request: PredictionRequest):
 
     # 2. Get previous PR history
     now = pd.Timestamp.now("UTC")
-    history = db.get_resolved_history(repo["id"], author, now)
+    history = get_resolved_history(repo["id"], author, now)
 
     # 3. Prepare model features
     features = prepare_features(title, now, repo, history, author)
