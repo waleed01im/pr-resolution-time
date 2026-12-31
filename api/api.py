@@ -26,12 +26,12 @@ log = logging.getLogger("api")
 
 app = FastAPI(title="PR Resolution Time Predictor API")
 
-origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174").split(",")
+origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_methods=["GET", "POST"],
+    allow_methods=["*"],
     allow_headers=["*"],
 )
 
@@ -104,6 +104,10 @@ def get_resolved_history(repo_id, user_login, before):
 
 
 # ---- routes ----
+@app.get("/")
+def default():
+    return {"message": "Backend is running."}
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
