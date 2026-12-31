@@ -49,7 +49,6 @@ function Kpi({ label, value, note, Icon }) {
   )
 }
 
-// Loads a list from the backend. The key stops an old list showing for a new selection.
 function useList(url) {
   const [data, setData] = useState({ url: '', items: [], failed: false })
 
